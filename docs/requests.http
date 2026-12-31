@@ -1,0 +1,74 @@
+# Запускайте запросы по порядку на свежей базе. Токены ниже подходят только для локального запуска.
+@base = http://127.0.0.1:8000
+@api = {{base}}/api/v1/moderation
+@admin = demo-admin
+@owner = demo-owner
+@moderator = 10000000-0000-0000-0000-000000000001
+@wordAction = 30000000-0000-0000-0000-000000000001
+@rhymeAction = 30000000-0000-0000-0000-000000000002
+@poem = 92eb5ffe-e6ae-2fec-3ad7-1c777531578f
+
+### 1. Проверяем, что API видит базу.
+GET {{base}}/health
+
+### 2. Открываем сводку. У первого модератора четыре действия, но ни одной оценки.
+GET {{api}}/quality
+Authorization: Bearer {{admin}}
+
+### 3. Смотрим, что ещё нужно проверить за ноябрь. Декабрь в выборку уже не попадёт.
+GET {{api}}/moderators/{{moderator}}/actions?reviewed=false&since=2026-11-01T00:00:00Z&until=2026-12-01T00:00:00Z
+Authorization: Bearer {{admin}}
+
+### 4. Подтверждаем, что модератор верно проверил ударение в слове «квартал».
+PUT {{api}}/actions/{{wordAction}}/review
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{"is_correct": true}
+
+### 5. В решении по рифме нашли ошибку. Объясняем её в комментарии.
+PUT {{api}}/actions/{{rhymeAction}}/review
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{
+  "is_correct": false,
+  "comment": "В решении нет ссылки на спорную пару из обращения."
+}
+
+### 6. Снова открываем сводку. Проверили два действия из четырёх, а верным признали одно.
+GET {{api}}/quality?limit=1
+Authorization: Bearer {{admin}}
+
+### 7. Смотрим обе оценки и комментарий к ошибке.
+GET {{api}}/moderators/{{moderator}}/actions?reviewed=true
+Authorization: Bearer {{admin}}
+
+### 8. Теперь заходим как владелец и смотрим правила. Если у вас свои данные, скопируйте config_id стихотворения в @poem.
+GET {{api}}/configs
+Authorization: Bearer {{owner}}
+
+### 9. Просим, чтобы каждое стихотворение одобрили два модератора.
+PATCH {{api}}/configs/{{poem}}
+Authorization: Bearer {{owner}}
+Content-Type: application/json
+
+{"required_approvals_count": 2}
+
+### 10. Проверяем, что одобрений теперь нужно два, а приоритет по-прежнему равен 1.
+GET {{api}}/configs
+Authorization: Bearer {{owner}}
+
+### 11. Пробуем изменить правило от имени администратора. У него нет таких прав, поэтому получим 403.
+PATCH {{api}}/configs/{{poem}}
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{"required_approvals_count": 3}
+
+### 12. Запрашиваем четыре одобрения, но модераторов всего трое. Получим 409.
+PATCH {{api}}/configs/{{poem}}
+Authorization: Bearer {{owner}}
+Content-Type: application/json
+
+{"required_approvals_count": 4}
